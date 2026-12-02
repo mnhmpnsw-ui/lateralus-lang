@@ -562,6 +562,13 @@ class Dual:
         return Dual(self.val / o.val,
                     (self.dot * o.val - self.val * o.dot) / (o.val * o.val))
 
+    def __rtruediv__(self, other):
+        # scalar / Dual — the reflected operand of __truediv__ (#1466):
+        # 1/x was a TypeError because int.__truediv__(Dual) is NotImplemented
+        # and Dual had no reflected form. Delegate to __truediv__ so the
+        # quotient rule and the ZeroDivisionError contract are shared.
+        return _as_dual(other) / self
+
     def __pow__(self, other):
         o = _as_dual(other)
         if self.val <= 0 and o.dot != 0:
@@ -569,6 +576,17 @@ class Dual:
         v = self.val ** o.val
         d = v * (o.dot * math.log(abs(self.val)) if self.val != 0 else 0
                  + o.val * self.dot / self.val if self.val != 0 else 0)
+        return Dual(v, d)
+
+    def __rpow__(self, other):
+        # scalar ** Dual — the reflected operand of __pow__ (same protocol
+        # gap as #1466): f(x) = a**x differentiates to a**x * ln(a), which
+        # is only real-valued for a positive constant base.
+        o = _as_dual(other)
+        if o.val <= 0:
+            raise ValueError("Dual rpow: non-positive constant base")
+        v = o.val ** self.val
+        d = v * math.log(o.val) * self.dot
         return Dual(v, d)
 
     def __neg__(self):
