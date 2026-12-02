@@ -398,15 +398,67 @@ class Observable(Generic[T]):
         return Observable(subscribe)
 
     def zip_with(self, other: "Observable[U]") -> "Observable[tuple[T, U]]":
-        """Zip two observables together."""
+        """Zip two observables together.
+
+        Terminal events are forwarded from both inputs: an upstream error
+        ends the zipped stream exactly once, and the zipped stream completes
+        once no further pair can ever be emitted - an input finished with
+        its buffer exhausted. Values already buffered by a finished input
+        are preserved and still pair with later values from the other input.
+        """
         def subscribe(observer: "Observer[tuple[T, U]]") -> None:
             left_buf: deque[T] = deque()
             right_buf: deque[U] = deque()
+            left_done = [False]
+            right_done = [False]
+            finished = [False]
+
+            def pairs_still_possible() -> bool:
+                return ((not left_done[0] or bool(left_buf))
+                        and (not right_done[0] or bool(right_buf)))
+
             def emit_if_paired() -> None:
                 while left_buf and right_buf:
                     observer.on_next((left_buf.popleft(), right_buf.popleft()))
-            self.subscribe(on_next=lambda v: (left_buf.append(v), emit_if_paired()))
-            other.subscribe(on_next=lambda v: (right_buf.append(v), emit_if_paired()))
+
+            def fail(error: Exception) -> None:
+                if not finished[0]:
+                    finished[0] = True
+                    observer.on_error(error)
+
+            def settle() -> None:
+                if not finished[0] and not pairs_still_possible():
+                    finished[0] = True
+                    observer.on_complete()
+
+            def on_left_next(value: T) -> None:
+                if finished[0]:
+                    return
+                left_buf.append(value)
+                emit_if_paired()
+
+            def on_right_next(value: U) -> None:
+                if finished[0]:
+                    return
+                right_buf.append(value)
+                emit_if_paired()
+
+            def on_left_complete() -> None:
+                if finished[0]:
+                    return
+                left_done[0] = True
+                settle()
+
+            def on_right_complete() -> None:
+                if finished[0]:
+                    return
+                right_done[0] = True
+                settle()
+
+            self.subscribe(on_next=on_left_next, on_error=fail,
+                           on_complete=on_left_complete)
+            other.subscribe(on_next=on_right_next, on_error=fail,
+                            on_complete=on_right_complete)
         return Observable(subscribe)
 
     def tap(self, fn: Callable[[T], None]) -> "Observable[T]":
