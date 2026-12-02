@@ -745,8 +745,38 @@ def newton_raphson(
     raise ValueError(f"Newton-Raphson: did not converge in {max_iter} iterations")
 
 
-def _numerical_deriv(f, x, h=1e-8):
-    return (f(x + h) - f(x - h)) / (2 * h)
+def _numerical_deriv(f, x, h=None):
+    """Central-difference derivative with a ULP-aware, self-checking step.
+
+    A fixed absolute step rounds away for large |x| (ULP(x) > h): x ± h
+    collapse back to x, the difference is exactly zero, and solvers abort
+    with a false "derivative too small" (#1440). When h is not given:
+
+      * ordinary scales keep the historical 1e-8 step, unchanged;
+      * large |x| starts at 4 ULPs (both probe points are distinct floats
+        at any magnitude) and escalates the step geometrically until two
+        rungs agree, suppressing the roundoff noise that dominates a
+        single minimal step when |f| >> |h * f'|.
+
+    Pass h explicitly to force a specific step.
+    """
+    if h is not None:
+        return (f(x + h) - f(x - h)) / (2 * h)
+    h = 1e-8
+    if math.isfinite(x):
+        h = max(h, 4.0 * math.ulp(x))
+    if h <= 1e-8:
+        return (f(x + h) - f(x - h)) / (2 * h)
+    d_prev = None
+    for _ in range(6):
+        d = (f(x + h) - f(x - h)) / (2 * h)
+        if d_prev is not None and (
+            d == d_prev or abs(d - d_prev) <= 1e-6 * max(abs(d), abs(d_prev))
+        ):
+            return d
+        d_prev = d
+        h *= 16.0
+    return d_prev
 
 
 def bisection(
