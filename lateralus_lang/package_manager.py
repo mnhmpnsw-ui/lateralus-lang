@@ -144,7 +144,7 @@ def _parse_toml_value(raw: str, lines: list[str] = None,
 
     # Basic string
     if raw.startswith('"') and raw.endswith('"'):
-        return raw[1:-1].replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
+        return _unescape_toml_basic(raw[1:-1])
 
     # Literal string
     if raw.startswith("'") and raw.endswith("'"):
@@ -225,21 +225,71 @@ def _parse_toml_inline_table(raw: str) -> dict:
     return result
 
 
+def _unescape_toml_basic(s: str) -> str:
+    """Unescape a TOML basic-string body.
+
+    Handles the standard TOML escapes (\\b \\t \\n \\f \\r \\" \\\\
+    \\uXXXX \\UXXXXXXXX). Unknown escapes are kept verbatim (lenient) so
+    existing manifests that never relied on escapes keep parsing exactly
+    as before. (Found while fixing #1447 — the old code only replaced
+    \\n, \\t and \\" and left \\\\ doubled.)
+    """
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    simple = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r",
+              '"': '"', "\\": "\\"}
+    while i < n:
+        ch = s[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = s[i + 1]
+            if nxt in simple:
+                out.append(simple[nxt])
+                i += 2
+                continue
+            if nxt == "u" and i + 6 <= n:
+                try:
+                    out.append(chr(int(s[i + 2:i + 6], 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    pass
+            if nxt == "U" and i + 10 <= n:
+                try:
+                    out.append(chr(int(s[i + 2:i + 10], 16)))
+                    i += 10
+                    continue
+                except ValueError:
+                    pass
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _split_toml_items(s: str) -> list[str]:
-    """Split comma-separated items respecting quotes and brackets."""
+    """Split comma-separated items respecting quotes, escapes and brackets."""
     items: list[str] = []
     current = ""
     depth = 0
     in_str = False
     quote_char = ""
+    escaped = False
     for ch in s:
         if in_str:
             current += ch
-            if ch == quote_char:
+            if escaped:
+                # previous backslash consumed this char (\" \\ \n ...)
+                escaped = False
+            elif ch == "\\" and quote_char == '"':
+                # TOML basic strings support escapes; literal ('...')
+                # strings do not — a backslash there is a plain character
+                escaped = True
+            elif ch == quote_char:
                 in_str = False
         elif ch in ('"', "'"):
             in_str = True
             quote_char = ch
+            escaped = False
             current += ch
         elif ch in ("[", "{"):
             depth += 1
