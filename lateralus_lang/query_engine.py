@@ -465,13 +465,48 @@ _COMPARE_OPS = {
 }
 
 
+def _find_unquoted_operator(expr: str):
+    """Locate the first comparison operator outside quoted literals.
+
+    Returns (index, op) with the longest token winning at each position
+    (>= before >), or None when every operator character sits inside a
+    quoted value - so "tag != 'a==b'" finds "!=" and never the "==" that
+    belongs to the quoted data.
+    """
+    quote = None
+    i = 0
+    n = len(expr)
+    while i < n:
+        ch = expr[i]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        two = expr[i:i + 2]
+        if two in ("==", "!=", ">=", "<="):
+            return i, two
+        if ch in (">", "<"):
+            return i, ch
+        i += 1
+    return None
+
+
 def _parse_condition(expr: str) -> Predicate:
     """
     Parse a simple condition string into a predicate function.
     Supports: field op value, AND, OR, NOT, parentheses.
+    Comparison operators inside quoted literal values are data, not
+    operators: the condition's operator is the first one found outside
+    quotes.
     Examples:
         "age > 18"
         "status == 'active' AND score >= 90"
+        "tag != 'a==b'"
         "NOT archived"
     """
     expr = expr.strip()
@@ -491,14 +526,16 @@ def _parse_condition(expr: str) -> Predicate:
         inner = _parse_condition(expr[4:])
         return lambda r, p=inner: not p(r)
 
-    # Try comparison
-    for op_str, op_fn in sorted(_COMPARE_OPS.items(), key=lambda x: -len(x[0])):
-        if op_str in expr:
-            lhs, rhs = expr.split(op_str, 1)
-            lhs = lhs.strip()
-            rhs = rhs.strip()
-            rhs_val = _parse_literal(rhs)
-            return lambda r, l=lhs, o=op_fn, rv=rhs_val: o(_get_field(r, l), rv)
+    # Try comparison: first operator OUTSIDE quoted literals, so values
+    # like 'a==b' parse as data and LIKE/IN clauses keep their literals.
+    found = _find_unquoted_operator(expr)
+    if found is not None:
+        idx, op_str = found
+        op_fn = _COMPARE_OPS[op_str]
+        lhs = expr[:idx].strip()
+        rhs = expr[idx + len(op_str):].strip()
+        rhs_val = _parse_literal(rhs)
+        return lambda r, l=lhs, o=op_fn, rv=rhs_val: o(_get_field(r, l), rv)
 
     # IN operator
     m = re.match(r'(\w+)\s+IN\s+\((.+)\)', expr, re.IGNORECASE)
