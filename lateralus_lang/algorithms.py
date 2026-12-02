@@ -49,13 +49,29 @@ def merge_sort(arr: list) -> list:
 
 
 def quick_sort(arr: list) -> list:
+    """Sort a list with quicksort.
+
+    Orderable values are sorted ascending. Values that are not orderable
+    against any pivot (NaN: the only values where x != x) are never
+    silently dropped - they are preserved and placed at the end of the
+    result, so the output always contains exactly the input elements.
+    """
     if len(arr) <= 1:
         return arr
     pivot = arr[len(arr) // 2]
+    if pivot != pivot:
+        # A NaN pivot partitions nothing (every comparison is false).
+        # Fall back to the middle orderable element; if there is none the
+        # list is all-NaN and no order is defined - return it as-is.
+        orderable = [x for x in arr if x == x]
+        if not orderable:
+            return arr
+        pivot = orderable[len(orderable) // 2]
     left  = [x for x in arr if x < pivot]
     mid   = [x for x in arr if x == pivot]
     right = [x for x in arr if x > pivot]
-    return quick_sort(left) + mid + quick_sort(right)
+    nan   = [x for x in arr if x != x]
+    return quick_sort(left) + mid + quick_sort(right) + nan
 
 
 # --- Searching --------------------------------------------------------
