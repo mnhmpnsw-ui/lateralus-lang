@@ -466,8 +466,17 @@ class Observable(Generic[T]):
 
     @staticmethod
     def range(start: int, stop: int, step: int = 1) -> "Observable[int]":
-        """Inclusive range from start to stop."""
-        return Observable.from_iterable(range(start, stop + 1, step))
+        """Inclusive range from start to stop.
+
+        A positive step walks upward and includes ``stop``; a negative step
+        walks downward and includes ``stop``. A zero step raises
+        ``ValueError``, matching the builtin ``range`` contract.
+        """
+        if step > 0:
+            return Observable.from_iterable(range(start, stop + 1, step))
+        if step < 0:
+            return Observable.from_iterable(range(start, stop - 1, step))
+        raise ValueError("Observable.range step must not be zero")
 
     @staticmethod
     def merge(*observables: "Observable[T]") -> "Observable[T]":
