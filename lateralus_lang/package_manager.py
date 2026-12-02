@@ -574,6 +574,22 @@ class ProjectManifest:
                 deps[name] = Dependency(name=name, version="*")
         return deps
 
+    @staticmethod
+    def _dep_entry(name: str, dep: "Dependency") -> str:
+        """Serialize one dependency for either manifest section.
+
+        Both [dependencies] and [dev-dependencies] use this so a local
+        path or git source survives the round-trip regardless of section
+        (fixes #1444 — dev entries used to collapse to a bare version).
+        """
+        if dep.path:
+            return (f'{name} = {{ version = "{dep.version}",'
+                    f' path = "{dep.path}" }}')
+        if dep.git:
+            return (f'{name} = {{ version = "{dep.version}",'
+                    f' git = "{dep.git}" }}')
+        return f'{name} = "{dep.version}"'
+
     def to_toml(self) -> str:
         """Serialize manifest to TOML string."""
         lines = [
@@ -599,19 +615,12 @@ class ProjectManifest:
         if self.dependencies:
             lines.append("\n[dependencies]")
             for name, dep in self.dependencies.items():
-                if dep.path:
-                    lines.append(f'{name} = {{ version = "{dep.version}",'
-                                 f' path = "{dep.path}" }}')
-                elif dep.git:
-                    lines.append(f'{name} = {{ version = "{dep.version}",'
-                                 f' git = "{dep.git}" }}')
-                else:
-                    lines.append(f'{name} = "{dep.version}"')
+                lines.append(self._dep_entry(name, dep))
 
         if self.dev_dependencies:
             lines.append("\n[dev-dependencies]")
             for name, dep in self.dev_dependencies.items():
-                lines.append(f'{name} = "{dep.version}"')
+                lines.append(self._dep_entry(name, dep))
 
         # Profiles (only non-default)
         for name, prof in self.profiles.items():
