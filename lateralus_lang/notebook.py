@@ -456,7 +456,8 @@ class NotebookExecutor:
         try:
             # Attempt to compile+run via LATERALUS pipeline
             output = self._run_lateralus(cell.source, stdout_capture)
-            elapsed = (time.perf_counter() - t0) * 1000
+            # NotebookOutput.timing expects seconds and converts to ms itself
+            elapsed = time.perf_counter() - t0
 
             captured = stdout_capture.getvalue()
             if captured:
@@ -468,7 +469,8 @@ class NotebookExecutor:
             cell.add_output(NotebookOutput.timing(elapsed))
 
         except Exception as e:
-            elapsed = (time.perf_counter() - t0) * 1000
+            # NotebookOutput.timing expects seconds and converts to ms itself
+            elapsed = time.perf_counter() - t0
             tb_lines = traceback.format_exc().splitlines()
             cell.add_output(NotebookOutput.error(
                 type(e).__name__, str(e), tb_lines
